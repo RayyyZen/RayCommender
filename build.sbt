@@ -1,7 +1,7 @@
 
 /***** DEFINE THESE PARAMS *****/
 val projectName = "project"
-val mainClassName = "project.Skeleton"
+val mainClassName = "project.Main"
 val outputJarName = "myProject.jar"
 /*******************************/
 
