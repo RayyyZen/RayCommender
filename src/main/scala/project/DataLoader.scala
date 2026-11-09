@@ -13,8 +13,18 @@ object DataLoader {
 
     import spark.implicits._
 
+    val schema = StructType(Seq(
+      StructField("events", ArrayType(StructType(Seq(
+        StructField("aid", LongType),
+        StructField("ts", LongType),
+        StructField("type", StringType),
+      )))),
+      StructField("session", LongType)
+    ))
+
     val data = spark
       .read
+      .schema(schema)
       .json(path)
 
     val records = data

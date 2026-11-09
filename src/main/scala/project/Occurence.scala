@@ -2,6 +2,7 @@ package project
 
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.DataFrame
+import org.apache.spark.sql.Row
 import org.apache.spark.rdd.RDD
 
 import org.apache.spark.sql.functions._
@@ -123,5 +124,39 @@ object Occurence {
     occurence.mostFrequentItem.show()
     occurence.top10ProductsOccurence.show()
     occurence.top10ProductsSimilarity.show()
+  }
+
+  def output(occurence: OccurenceResults): Unit = {
+    occurence.mostFrequentItem.collect().foreach { row: Row =>
+        val aid = row.getAs[Long]("aid")
+        val count = row.getAs[Long]("number_of_sessions")
+        println(s"RESULT\tPOP\t${aid}\t${count}")
+    }
+
+    var rank = 1
+    occurence.top10FrequentPairs.collect().foreach { row: Row =>
+        val aid1 = row.getAs[Long]("aid_A")
+        val aid2 = row.getAs[Long]("aid_B")
+        val count = row.getAs[Long]("number_of_occurences")
+        println(s"RESULT\tTOP\t${rank}\t${aid1}\t${aid2}\t${count}")
+        rank += 1
+    }
+
+    rank = 1
+    occurence.top10ProductsOccurence.collect().foreach { row: Row =>
+        val aid = row.getAs[Long]("aid")
+        val count = row.getAs[Long]("number_of_occurences")
+        println(s"RESULT\tCNT\t${rank}\t${aid}\t${count}")
+        rank += 1
+    }
+
+    rank = 1
+    occurence.top10ProductsSimilarity.collect().foreach { row: Row =>
+        val aid = row.getAs[Long]("aid")
+        val count = row.getAs[Long]("number_of_occurences")
+        val similarity = BigDecimal(row.getAs[Double]("similarity_rate")).setScale(4, BigDecimal.RoundingMode.HALF_UP)
+        println(s"RESULT\tSIM\t${rank}\t${aid}\t${count}\t${similarity}")
+        rank += 1
+    }
   }
 }

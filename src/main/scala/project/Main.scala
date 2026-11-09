@@ -25,6 +25,7 @@ object Main {
 
     val records: DataFrame = DataLoader.load(spark, args(0))
 
+    
     println("\n\nRecords Schema\n")
     records.printSchema()
 
@@ -34,10 +35,12 @@ object Main {
     val analytics: AnalyticsResults = Analytics.process(records)
     println("\n\nAnalytics\n")
     Analytics.show(analytics)
+    
 
     val occurence: OccurenceResults = Occurence.process(records)
-    println("\n\nOccurence\n")
-    Occurence.show(occurence)
+    //println("\n\nOccurence\n")
+    //Occurence.show(occurence)
+    Occurence.output(occurence)
 
     spark.stop()
   }
