@@ -1,20 +1,9 @@
-package project
+package project.analytics
 
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.DataFrame
-import org.apache.spark.rdd.RDD
 
 import org.apache.spark.sql.functions._
-import org.apache.spark.sql.types._
-
-case class AnalyticsResults(
-    mostFrequentProductByClicks: DataFrame,
-    mostFrequentProductByCarts: DataFrame,
-    mostFrequentProductByOrders: DataFrame,
-    highestConversionRateProduct: DataFrame,
-    sessionLengthDistribution: DataFrame,
-    averageTimeBetweenClickAndOrder: DataFrame
-)
 
 object Analytics {
   
@@ -37,6 +26,7 @@ object Analytics {
     val averageTimeBetweenClickAndOrder = getAverageTimeBetweenClickAndOrder(records)
 
     AnalyticsResults(
+        records,
         mostFrequentProductByClicks,
         mostFrequentProductByCarts,
         mostFrequentProductByOrders,
@@ -134,14 +124,28 @@ object Analytics {
   }
 
   def show(analytics: AnalyticsResults): Unit = {
+    println("\nAnalytics\n")
+
+    println("Records Schema : ")
+    analytics.records.printSchema()
+
+    println("Records Table : ")
+    analytics.records.show()
+
+    println("Most frequent product by clicks : ")
     analytics.mostFrequentProductByClicks.show()
+    println("Most frequent product by carts : ")
     analytics.mostFrequentProductByCarts.show()
+    println("Most frequent product by orders : ")
     analytics.mostFrequentProductByOrders.show()
 
+    println("Highest conversion rate product : ")
     analytics.highestConversionRateProduct.show()
 
+    println("Session length distribution : ")
     analytics.sessionLengthDistribution.show()
 
+    println("Average time between click and order : ")
     analytics.averageTimeBetweenClickAndOrder.show()
   }
 }

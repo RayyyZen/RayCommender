@@ -15,5 +15,5 @@ The checker counts valid result lines and errors; it does not check the correctn
 To launch the project
 
 ```sh
-sbt assembly && spark-submit --class project.Main --master 'local[*]' target/scala-2.13/myProject.jar data/otto-tiny.jsonl
+sbt assembly && spark-submit --class project.Main --master 'local[*]' target/scala-2.13/myProject.jar data/otto-tiny.jsonl 2>&1 | grep -v " INFO " || true
 ```
