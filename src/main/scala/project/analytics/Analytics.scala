@@ -1,151 +1,198 @@
 package project.analytics
 
-import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.DataFrame
 
 import org.apache.spark.sql.functions._
 
+/**
+ * Analyzes the dataset and displays the analytics results.
+ */
 object Analytics {
   
+  /**
+   * Processes the analytics of the records.
+   *
+   * @param records the records DataFrame
+   * @return results of the analytics process
+   */
   def process(records: DataFrame): AnalyticsResults = {
 
+    // 3.3.1
     val productsByTypeCount = records
       .groupBy(col("aid"), col("type"))
       .agg(count("*").as("count"))
-      .select(col("aid"), col("type"), col("count"))
-      .orderBy(col("type"), col("count").desc)
 
     val mostFrequentProductByClicks = getMostFrequentProductPerType(productsByTypeCount, "clicks")
     val mostFrequentProductByCarts = getMostFrequentProductPerType(productsByTypeCount, "carts")
     val mostFrequentProductByOrders = getMostFrequentProductPerType(productsByTypeCount, "orders")
 
+    // 3.3.2
     val highestConversionRateProduct = getHighestConversionRate(records)
 
+    // 3.3.3
     val sessionLengthDistribution = getSessionLengthDistribution(records)
 
+    // 3.3.4
     val averageTimeBetweenClickAndOrder = getAverageTimeBetweenClickAndOrder(records)
 
     AnalyticsResults(
-        records,
-        mostFrequentProductByClicks,
-        mostFrequentProductByCarts,
-        mostFrequentProductByOrders,
-        highestConversionRateProduct,
-        sessionLengthDistribution,
-        averageTimeBetweenClickAndOrder
+      records,
+      mostFrequentProductByClicks,
+      mostFrequentProductByCarts,
+      mostFrequentProductByOrders,
+      highestConversionRateProduct,
+      sessionLengthDistribution,
+      averageTimeBetweenClickAndOrder
     )
   }
 
+  /**
+   * Returns the most frequent product for a specific type of interaction.
+   *
+   * @param productsByTypeCount the DataFrame containing the counting of each (product, type) pair
+   * @param interactionType the interaction type (clicks, carts, orders)
+   * @return the most frequent product for a specific type of interaction
+   */
   private def getMostFrequentProductPerType(productsByTypeCount: DataFrame, interactionType: String): DataFrame = {
+
     productsByTypeCount
-        .where(col("type") === interactionType)
-        .limit(1)
+      .where(col("type") === interactionType)
+      .orderBy(col("count").desc, col("aid").asc)
+      .limit(1)
+
   }
 
+  /**
+   * Returns the product with the highest conversion rate.
+   *
+   * @param records the records DataFrame
+   * @return the product with the highest conversion rate as a DataFrame
+   */
   private def getHighestConversionRate(records: DataFrame): DataFrame = {
 
-    val spark = records.sparkSession
+    // Takes for each session the first time a product was added to the cart
+    val cartRecords = records
+      .where(col("type") === "carts")
+      .groupBy(col("aid"), col("session"))
+      .agg(min(col("ts")).as("cart_ts"))
 
-    val highestConversionRate = spark.sql("""
-        WITH
-        cart_records(aid, ts, session) AS (
-            SELECT aid, MIN(ts) AS ts, session
-            FROM records
-            WHERE type = "carts"
-            GROUP BY aid, session
-        ),
-        order_records(aid, ts, session) AS (
-            SELECT aid, MAX(ts) AS ts, session
-            FROM records
-            WHERE type = "orders"
-            GROUP BY aid, session
-        ),
-        products_cart(aid, count_cart) AS (
-            SELECT aid, COUNT(*)
-            FROM cart_records
-            GROUP BY aid
-        )
+    // Takes for each session the last time a product was ordered
+    val orderRecords = records
+      .where(col("type") === "orders")
+      .groupBy(col("aid"), col("session"))
+      .agg(max(col("ts")).as("order_ts"))
 
-        SELECT cr.aid AS aid, (COUNT(*) / pc.count_cart) AS conversion_rate, pc.count_cart AS count_cart
-        FROM cart_records cr
-        JOIN order_records ord ON cr.aid = ord.aid AND cr.session = ord.session AND cr.ts < ord.ts
-        JOIN products_cart pc ON cr.aid = pc.aid
-        GROUP BY cr.aid, pc.count_cart
-        ORDER BY conversion_rate DESC, count_cart DESC, aid ASC
-        LIMIT 1
-    """)
+    // Counts the number of times a product was added to the cart across all sessions (does not count the duplicates in the same session)
+    val productsCartCount = cartRecords
+      .groupBy(col("aid"))
+      .agg(count("*").as("count_cart"))
+
+    // Calculates the products with the highest conversion rate
+    val highestConversionRate = cartRecords
+      .join(orderRecords, Seq("aid", "session"), "inner")
+      .where(col("cart_ts") <= col("order_ts"))
+      .groupBy(col("aid"))
+      .agg(count("*").as("count"))
+      .join(productsCartCount, "aid", "inner")
+      .select(col("aid"), (col("count") / col("count_cart")).as("conversion_rate"))
+      .orderBy(col("conversion_rate").desc, col("aid").asc)
+      .limit(1)
 
     highestConversionRate
+
   }
 
+  /**
+   * Returns the distribution of session lengths.
+   *
+   * @param records the records DataFrame
+   * @return the distribution of session lengths
+   */
   private def getSessionLengthDistribution(records: DataFrame): DataFrame = {
 
+    // Calculates the length of each session
     val sessionLengthDistribution = records
-        .groupBy(col("session"))
-        .agg(min(col("ts")).as("start_ts"), max(col("ts")).as("end_ts"))
-        .select(col("session"), col("start_ts"), col("end_ts"), (col("end_ts") - col("start_ts")).as("length"))
-        .orderBy(col("session"))
+      .groupBy(col("session"))
+      .agg(min(col("ts")).as("start_ts"), max(col("ts")).as("end_ts"))
+      .select(col("session"), (col("end_ts") - col("start_ts")).as("length"))
 
-    val session = sessionLengthDistribution
-        .groupBy(floor(col("length") / (1000 * 60 * 60)).as("length_range_hour"))
-        .agg(count("*").as("number_of_sessions"))
-        .select(col("length_range_hour"), col("number_of_sessions"))
-        .orderBy(col("length_range_hour"))
-        .select((concat(col("length_range_hour"), lit("-"), col("length_range_hour") + 1, lit(" hour"))).as("length_range_hour"), col("number_of_sessions"))
+    // Calculates the distribution of the lengths of the sessions over days
+    // The orderBy must stay before the select so that we avoid the ordering of the strings generated by the concatenation
+    val distribution = sessionLengthDistribution
+      .groupBy(floor(col("length") / (1000 * 60 * 60 * 24)).as("length_range_day"))
+      .agg(count("*").as("number_of_sessions"))
+      .orderBy(col("length_range_day").asc)
+      .select((concat(col("length_range_day"), lit("-"), col("length_range_day") + 1, lit(" days"))).as("length_range_day"), col("number_of_sessions"))
     
-    session
+    distribution
+
   }
 
+  /**
+   * Returns the average, the geometric mean and the median of the time that passes between the first click and first order of a session.
+   *
+   * @param records the records DataFrame
+   * @return the average, the geometric mean and the median of the time that passes between the first click and first order of a session
+   */
   private def getAverageTimeBetweenClickAndOrder(records: DataFrame): DataFrame = {
 
-    val spark = records.sparkSession
+    // Takes for each session the first time a product was clicked
+    val clickRecords = records
+      .where(col("type") === "clicks")
+      .groupBy(col("session"))
+      .agg(min(col("ts")).as("click_ts"))
 
-    val averageTimeBetweenClickAndOrder = spark.sql("""
-        WITH
-        click_records(session, ts) AS (
-            SELECT session, MIN(ts) AS ts
-            FROM records
-            WHERE type = "clicks"
-            GROUP BY session
-        ),
-        order_records(session, ts) AS (
-            SELECT session, MIN(ts) AS ts
-            FROM records
-            WHERE type = "orders"
-            GROUP BY session
-        )
+    // Takes for each session the first time a product was ordered
+    val orderRecords = records
+      .where(col("type") === "orders")
+      .groupBy(col("session"))
+      .agg(min(col("ts")).as("order_ts"))
 
-        SELECT AVG(ord.ts - cr.ts) AS average_time, EXP(AVG(LN(ord.ts - cr.ts))) AS geometric_mean, MEDIAN(ord.ts - cr.ts) AS median, COUNT(*)
-        FROM order_records ord
-        JOIN click_records cr ON ord.session = cr.session AND ord.ts > cr.ts
-    """)
+    // Calculates the average time, geometric mean and the median
+    val averageTimeBetweenClickAndOrder = clickRecords
+      .join(orderRecords, "session", "inner")
+      .where(col("click_ts") < col("order_ts"))
+      .select(
+        avg(col("order_ts") - col("click_ts")).as("average_time"),
+        exp(avg(ln(col("order_ts") - col("click_ts")))).as("geometric_mean"),
+        median(col("order_ts") - col("click_ts")).as("median")
+      )
 
     averageTimeBetweenClickAndOrder
+
   }
 
-  def show(analytics: AnalyticsResults): Unit = {
-    println("\nAnalytics\n")
+  /**
+   * Displays the analytics results.
+   *
+   * @param analytics the analytics results
+   */
+  def display(analytics: AnalyticsResults): Unit = {
 
-    println("Records Schema : ")
+    println("--> ANALYTICS\n")
+
+    println("----> Records Schema : ")
     analytics.records.printSchema()
 
-    println("Records Table : ")
-    analytics.records.show()
+    println("----> Records Table : ")
+    analytics.records.show(10)
 
-    println("Most frequent product by clicks : ")
+    println("\n----> Most frequent product by clicks : ")
     analytics.mostFrequentProductByClicks.show()
-    println("Most frequent product by carts : ")
+    println("----> Most frequent product by carts : ")
     analytics.mostFrequentProductByCarts.show()
-    println("Most frequent product by orders : ")
+    println("----> Most frequent product by orders : ")
     analytics.mostFrequentProductByOrders.show()
 
-    println("Highest conversion rate product : ")
+    println("----> Highest conversion rate product : ")
     analytics.highestConversionRateProduct.show()
 
-    println("Session length distribution : ")
+    println("----> Session length distribution : ")
     analytics.sessionLengthDistribution.show()
 
-    println("Average time between click and order : ")
+    println("----> Average time between click and order : ")
     analytics.averageTimeBetweenClickAndOrder.show()
+
   }
+
 }

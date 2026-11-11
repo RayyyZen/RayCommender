@@ -2,7 +2,7 @@
 /***** DEFINE THESE PARAMS *****/
 val projectName = "project"
 val mainClassName = "project.Main"
-val outputJarName = "myProject.jar"
+val outputJarName = "project.jar"
 /*******************************/
 
 val scalaVer = "2.13.16"
@@ -39,3 +39,6 @@ Global / cancelable := true
 
 // exclude Scala library from assembly
 assembly / assemblyOption := (assembly / assemblyOption).value.withIncludeScala(false)
+
+// creates the jar in the root folder
+assembly / assemblyOutputPath := file(outputJarName)
