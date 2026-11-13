@@ -1,5 +1,7 @@
 package project
 
+import project.display._
+import project.time._
 import project.dataloader._
 import project.analytics._
 import project.occurrence._
@@ -38,39 +40,32 @@ object Main {
     // Avoids unnecessary logs
     spark.sparkContext.setLogLevel("ERROR")
 
-    println("""
-    __| |__________________________________________________________________________________| |__
-    __   __________________________________________________________________________________   __
-      | |                                                                                  | |  
-      | |    ____              ____                                         _              | |  
-      | |   |  _ \ __ _ _   _ / ___|___  _ __ ___  _ __ ___   ___ _ __   __| | ___ _ __    | |  
-      | |   | |_) / _` | | | | |   / _ \| '_ ` _ \| '_ ` _ \ / _ \ '_ \ / _` |/ _ \ '__|   | |  
-      | |   |  _ < (_| | |_| | |__| (_) | | | | | | | | | | |  __/ | | | (_| |  __/ |      | |  
-      | |   |_| \_\__,_|\__, |\____\___/|_| |_| |_|_| |_| |_|\___|_| |_|\__,_|\___|_|      | |  
-      | |               |___/                                                              | |  
-    __| |__________________________________________________________________________________| |__
-    __   __________________________________________________________________________________   __
-      | |                                                                                  | |  
-    """)
+    // Displays the name of the project in ASCII Art
+    Display.displayName()
 
-    // START PROCESSING
+    println("-> START PROCESSING\n")
+
+    val actualTime = System.nanoTime()
+
+    // Displays dashes in ASCII Art to mark the start of the big data processing
+    Display.displayDashes()
 
     val records: DataFrame = DataLoader.load(spark, args(0))
 
     val analytics: AnalyticsResults = Analytics.process(records)
     val occurrence: OccurrenceResults = Occurrence.process(records)
     val recommendations: RecommendationsResults = Recommendations.process(records)
-
-    println("-> DISPLAY : \n")
-    Analytics.display(analytics)
-    Occurrence.display(occurrence)
-    Recommendations.display(recommendations)
-
-    println("-> OUTPUTS : \n")
+    
+    Analytics.output(analytics)
     Occurrence.output(occurrence)
+    // Because the previously persisted occurrence matrix will not be used anymore for the recommendations (only records and similarity matrix are reused)
+    occurrence.occurrenceMatrix.unpersist()
     Recommendations.output(recommendations)
 
-    // END PROCESSING
+    // Displays dashes in ASCII Art to mark the end of the big data processing
+    Display.displayDashes()
+
+    println(s"\n-> END PROCESSING (TOTAL DURATION : ${Time.format(System.nanoTime() - actualTime)})\n")
 
     spark.stop()
 

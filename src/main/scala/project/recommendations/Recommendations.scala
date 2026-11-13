@@ -1,5 +1,8 @@
 package project.recommendations
 
+import project.display._
+import project.time._
+
 import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.Row
 
@@ -90,6 +93,7 @@ object Recommendations {
     */
 
     // The previous approach can not scale
+    /*
     val recommendations = spark.sql("""
         WITH
         eligible_sessions(session) AS (
@@ -136,6 +140,60 @@ object Recommendations {
         FROM ranked_scores r
         WHERE r.rn <= 5
         ORDER BY r.session ASC, r.score DESC, r.aid ASC
+    """)
+    */
+
+    val recommendations = spark.sql("""
+        WITH
+        eligible_sessions(session) AS (
+            SELECT session
+            FROM records r
+            GROUP BY session
+            HAVING COUNT(DISTINCT aid) >= 3
+        ),
+        valid_items(session, aid) AS (
+            SELECT DISTINCT r.session, r.aid
+            FROM records r
+            JOIN eligible_sessions s ON s.session = r.session
+        ),
+        all_similarities(aid1, aid2, similarity) AS (
+            SELECT aid1, aid2, similarity
+            FROM similarities
+
+            UNION ALL
+
+            SELECT aid2 AS aid1, aid1 AS aid2, similarity
+            FROM similarities
+        ),
+        top_neighbors(aid1, aid2, similarity) AS (
+            SELECT aid1, aid2, similarity
+            FROM (
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY aid1 ORDER BY similarity DESC, aid2 ASC) AS rn
+                FROM all_similarities
+            )
+            WHERE rn <= 10
+        ),
+        rec_similarities(session, aid_session, aid_rec, similarity) AS (
+            SELECT 
+                v.session AS session, s.aid1 AS aid_session, s.aid2 AS aid_rec,
+                s.similarity AS similarity
+            FROM valid_items v
+            JOIN top_neighbors s ON s.aid1 = v.aid
+            LEFT ANTI JOIN valid_items seen ON seen.session = v.session AND seen.aid = s.aid2
+        ),
+        scores(session, aid, score) AS (
+            SELECT r.session AS session, r.aid_rec AS aid, SUM(r.similarity) AS score
+            FROM rec_similarities r
+            GROUP BY r.session, r.aid_rec
+        ),
+        ranked_scores(session, aid, score, rn) AS (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY session ORDER BY score DESC, aid ASC) AS rn
+            FROM scores
+        )
+
+        SELECT r.session AS session, r.rn AS rank, r.aid AS aid, r.score AS score
+        FROM ranked_scores r
+        WHERE r.rn <= 5
     """)
 
     // Persists the recommendations to avoid recomputing it after the first action
@@ -202,33 +260,22 @@ object Recommendations {
   }
 
   /**
-   * Displays the recommendations analytics results.
-   *
-   * @param recommendations the recommendations analytics results
-   */
-  def display(recommendations: RecommendationsResults): Unit = {
-    
-    println("--> RECOMMENDATION ANALYTICS\n")
-
-    println("----> Recommendations : ")
-    recommendations.recommendations.show(10)
-
-    println("\n----> The top 3 most recommended items across all sessions : ")
-    recommendations.mostRecommendedItems.show()
-
-    println("----> The 5 recommendations for the session with the smallest session ID (for which 5 recommendations exist) : ")
-    recommendations.sessionRecommendations.show()
-
-  }
-
-  /**
    * Outputs the structured recommendations analytics results.
    *
    * @param recommendations the structured recommendations analytics results
    */
   def output(recommendations: RecommendationsResults): Unit = {
 
+    Display.displayRecommendations()
+    
+    var actualTime = System.nanoTime()
+    recommendations.recommendations.count()
+    println(s"\n--> RECOMMENDATIONS PROCESS DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
+
+    actualTime = System.nanoTime()
     var rank = 1
+    println("----> The top 3 most recommended items across all sessions\n")
+    println("\t\trank\taid\tcount")
     recommendations.mostRecommendedItems.collect().foreach { row: Row =>
         val aid = row.getAs[Long]("aid")
         val count = row.getAs[Long]("count")
@@ -236,8 +283,11 @@ object Recommendations {
         println(s"RESULT\tREC\t${rank}\t${aid}\t${count}")
         rank += 1
     }
-    println("")
+    println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
 
+    actualTime = System.nanoTime()
+    println("----> The 5 recommendations for the session with the smallest session ID among those that have 5 recommendations\n")
+    println("\t\tsession\trank\taid\tscore")
     recommendations.sessionRecommendations.collect().foreach { row: Row =>
         val session = row.getAs[Long]("session")
         val rank = row.getAs[Int]("rank")
@@ -246,7 +296,7 @@ object Recommendations {
 
         println(s"RESULT\tSES\t${session}\t${rank}\t${aid}\t${score}")
     }
-    println("")
+    println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
 
   }
 

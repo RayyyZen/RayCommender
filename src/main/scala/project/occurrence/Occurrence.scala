@@ -1,5 +1,8 @@
 package project.occurrence
 
+import project.display._
+import project.time._
+
 import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.Row
 
@@ -264,49 +267,32 @@ object Occurrence {
   }
 
   /**
-   * Displays the co-occurrence analytics results.
-   *
-   * @param occurrence the co-occurrence analytics results
-   */
-  def display(occurrence: OccurrenceResults): Unit = {
-
-    println("--> OCCURRENCE ANALYTICS\n")
-
-    println("----> Occurrence matrix : ")
-    occurrence.occurrenceMatrix.show(10)
-
-    println("\n----> Top 10 frequent pairs : ")
-    occurrence.top10FrequentPairs.show()
-
-    println("----> Most frequent item : ")
-    occurrence.mostFrequentItem.show()
-
-    println("----> Top 10 products occurrence : ")
-    occurrence.top10ProductsOccurrence.show()
-
-    println("----> Similarity matrix : ")
-    occurrence.similarityMatrix.show(10)
-
-    println("\n----> Top 10 products similarity : ")
-    occurrence.top10ItemsSimilarity.show()
-
-  }
-
-  /**
    * Outputs the structured co-occurrence analytics results.
    *
    * @param occurrence the structured co-occurrence analytics results
    */
   def output(occurrence: OccurrenceResults): Unit = {
 
+    Display.displayOccurrence()
+
+    var actualTime = System.nanoTime()
+    occurrence.occurrenceMatrix.count()
+    println(s"\n--> OCCURRENCE PROCESS DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
+
+    actualTime = System.nanoTime()
+    println("----> The item that appears in the largest number of unique shopping sessions\n")
+    println("\t\taid\tcount")
     occurrence.mostFrequentItem.collect().foreach { row: Row =>
         val aid = row.getAs[Long]("aid")
         val count = row.getAs[Long]("count")
         println(s"RESULT\tPOP\t${aid}\t${count}")
     }
-    println("")
+    println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
 
     var rank = 1
+    actualTime = System.nanoTime()
+    println("----> The 10 pairs of items that occur most frequently\n")
+    println("\t\trank\taid1\taid2\tcount")
     occurrence.top10FrequentPairs.collect().foreach { row: Row =>
         val aid1 = row.getAs[Long]("aid1")
         val aid2 = row.getAs[Long]("aid2")
@@ -314,18 +300,28 @@ object Occurrence {
         println(s"RESULT\tTOP\t${rank}\t${aid1}\t${aid2}\t${count}")
         rank += 1
     }
-    println("")
+    println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
 
     rank = 1
+    actualTime = System.nanoTime()
+    println("----> The 10 products that co-occur the most with the most popular item\n")
+    println("\t\trank\taid\tcount")
     occurrence.top10ProductsOccurrence.collect().foreach { row: Row =>
         val aid = row.getAs[Long]("aid")
         val count = row.getAs[Long]("count")
         println(s"RESULT\tCNT\t${rank}\t${aid}\t${count}")
         rank += 1
     }
-    println("")
+    println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
+
+    actualTime = System.nanoTime()
+    occurrence.similarityMatrix.count()
+    println(s"--> SIMILARITY PROCESS DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
 
     rank = 1
+    actualTime = System.nanoTime()
+    println("----> The 10 items with the highest similarity to the most popular item\n")
+    println("\t\trank\taid\tcount\tsimilarity")
     occurrence.top10ItemsSimilarity.collect().foreach { row: Row =>
         val aid = row.getAs[Long]("aid")
         val count = row.getAs[Long]("count")
@@ -333,7 +329,7 @@ object Occurrence {
         println(s"RESULT\tSIM\t${rank}\t${aid}\t${count}\t${similarity}")
         rank += 1
     }
-    println("")
+    println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}")
 
   }
 

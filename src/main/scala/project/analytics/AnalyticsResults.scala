@@ -10,7 +10,8 @@ import org.apache.spark.sql.DataFrame
  * @param mostFrequentProductByCarts the product most frequently added to carts
  * @param mostFrequentProductByOrders the most frequently ordered product
  * @param highestConversionRateProduct the product with the highest cart-to-order conversion rate
- * @param sessionLengthDistribution the distribution of session lengths
+ * @param sessionNumberOfEventsDistribution the distribution of the number of events of the sessions
+ * @param sessionDurationDistribution the distribution of the durations of the sessions
  * @param averageTimeBetweenClickAndOrder the average, geometric mean and median time between the first click and the first order of a session
  */
 case class AnalyticsResults(
@@ -19,6 +20,7 @@ case class AnalyticsResults(
     mostFrequentProductByCarts: DataFrame,
     mostFrequentProductByOrders: DataFrame,
     highestConversionRateProduct: DataFrame,
-    sessionLengthDistribution: DataFrame,
+    sessionNumberOfEventsDistribution: DataFrame,
+    sessionDurationDistribution: DataFrame,
     averageTimeBetweenClickAndOrder: DataFrame
 )
