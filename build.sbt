@@ -1,7 +1,6 @@
 
 /***** DEFINE THESE PARAMS *****/
 val projectName = "project"
-val mainClassName = "project.Main"
 val outputJarName = "project.jar"
 /*******************************/
 
@@ -23,9 +22,7 @@ lazy val root = (project in file(".")).
     libraryDependencies ++= sparkDependencies
   )
 
-assembly / mainClass := Some(mainClassName)
-assembly / assemblyJarName := outputJarName
-Compile / run / mainClass := Some(mainClassName)
+// assembly / assemblyJarName := outputJarName
 
 // make run command include the provided dependencies
 Compile / run  := Defaults.runTask(Compile / fullClasspath,

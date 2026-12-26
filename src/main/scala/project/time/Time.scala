@@ -26,13 +26,13 @@ object Time {
     val seconds = (total % secondsInMinute)
 
     // The f"" is to specify how to display the value (here seconds to 3 decimal places)
-    var format = f"$seconds%.3f s"
+    var result = f"$seconds%.3f s"
 
-    if (minutes > 0) format = s"$minutes min " + format
-    if (hours > 0) format = s"$hours h " + format
-    if (days > 0) format = s"$days d " + format
+    if (minutes > 0) result = s"$minutes min " + result
+    if (hours > 0) result = s"$hours h " + result
+    if (days > 0) result = s"$days d " + result
 
-    format
+    result
 
   }
 

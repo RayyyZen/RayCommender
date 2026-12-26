@@ -1,7 +1,7 @@
 package project.occurrence
 
-import project.display._
-import project.time._
+import project.display.Display
+import project.time.Time
 
 import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.Row
@@ -21,24 +21,32 @@ object Occurrence {
 
     // 4.1
     val occurrenceMatrix = getOccurrenceMatrix(records)
+    // Persists the co-occurrence matrix to avoid recomputing it after the first action
+    occurrenceMatrix.persist()
 
     // 4.2.1
     val top10FrequentPairs = getTop10FrequentPairs(occurrenceMatrix)
 
     // 4.2.2
     val itemsFrequency = getItemsFrequency(records)
+    itemsFrequency.persist()
+
     val mostFrequentItem = getMostFrequentItem(itemsFrequency)
+    mostFrequentItem.persist()
 
     // 4.2.3
-    val top10ProductsOccurrence = getTop10ProductsOccurrence(occurrenceMatrix)
+    val top10ProductsOccurrence = getTop10ProductsOccurrence(occurrenceMatrix, mostFrequentItem)
 
     // 4.2.4
-    val similarityMatrix = getSimilarityMatrix(occurrenceMatrix)
-    val top10ItemsSimilarity = getTop10ItemsSimilarity(similarityMatrix)
+    val similarityMatrix = getSimilarityMatrix(occurrenceMatrix, itemsFrequency)
+    similarityMatrix.persist()
+
+    val top10ItemsSimilarity = getTop10ItemsSimilarity(similarityMatrix, mostFrequentItem)
 
     OccurrenceResults(
         occurrenceMatrix,
         top10FrequentPairs,
+        itemsFrequency,
         mostFrequentItem,
         top10ProductsOccurrence,
         similarityMatrix,
@@ -53,30 +61,24 @@ object Occurrence {
    * @param records the records DataFrame
    * @return the co-occurrence matrix
    */
-  private def getOccurrenceMatrix(records: DataFrame): DataFrame = {
+  def getOccurrenceMatrix(records: DataFrame): DataFrame = {
     
     val spark = records.sparkSession
 
-    val occurrenceMatrix = spark.sql("""
-        WITH
-        distinct_records(aid, session) AS (
-            SELECT DISTINCT aid, session
-            FROM records
-        )
+    records.createOrReplaceTempView("records")
 
-        SELECT r1.aid AS aid1, r2.aid AS aid2, COUNT(*) AS count
-        FROM distinct_records r1
-        JOIN distinct_records r2 ON r1.aid < r2.aid AND r1.session = r2.session
-        GROUP BY r1.aid, r2.aid
+    // Intermediate view instead of a CTE: a cached plan that contains a CTE is not found in the cache when it is read from a query with its own CTEs
+    spark.sql("""
+      SELECT DISTINCT aid, session
+      FROM records
+    """).createOrReplaceTempView("distinct_records")
+
+    spark.sql("""
+      SELECT r1.aid AS aid1, r2.aid AS aid2, COUNT(*) AS count
+      FROM distinct_records r1
+      JOIN distinct_records r2 ON r1.aid < r2.aid AND r1.session = r2.session
+      GROUP BY r1.aid, r2.aid
     """)
-
-    // Persists the co-occurrence matrix to avoid recomputing it after the first action
-    occurrenceMatrix.persist()
-
-    // Exposes the co-occurrence matrix as a SQL view
-    occurrenceMatrix.createOrReplaceTempView("occurrences")
-
-    occurrenceMatrix
 
   }
 
@@ -88,16 +90,14 @@ object Occurrence {
    */
   private def getTop10FrequentPairs(occurrenceMatrix: DataFrame): DataFrame = {
 
-    val spark = occurrenceMatrix.sparkSession
+    occurrenceMatrix.createOrReplaceTempView("occurrences")
 
-    val top10FrequentPairs = spark.sql("""
-        SELECT *
-        FROM occurrences
-        ORDER BY count DESC, aid1 ASC, aid2 ASC
-        LIMIT 10
+    occurrenceMatrix.sparkSession.sql("""
+      SELECT *
+      FROM occurrences
+      ORDER BY count DESC, aid1 ASC, aid2 ASC
+      LIMIT 10
     """)
-
-    top10FrequentPairs
 
   }
 
@@ -107,23 +107,15 @@ object Occurrence {
    * @param records the records DataFrame
    * @return the items and the number of unique shopping sessions they appear in
    */
-  private def getItemsFrequency(records: DataFrame): DataFrame = {
+  def getItemsFrequency(records: DataFrame): DataFrame = {
 
-    val spark = records.sparkSession
+    records.createOrReplaceTempView("records")
 
-    val itemsFrequency = spark.sql("""
-        SELECT aid, COUNT(DISTINCT session) AS count
-        FROM records
-        GROUP BY aid
+    records.sparkSession.sql("""
+      SELECT aid, COUNT(DISTINCT session) AS count
+      FROM records
+      GROUP BY aid
     """)
-
-    // Persists the items frequency to avoid recomputing it after the first action
-    itemsFrequency.persist()
-
-    // Exposes the items frequency as a SQL view
-    itemsFrequency.createOrReplaceTempView("items_frequency")
-
-    itemsFrequency
 
   }
 
@@ -135,19 +127,14 @@ object Occurrence {
    */
   private def getMostFrequentItem(itemsFrequency: DataFrame): DataFrame = {
 
-    val spark = itemsFrequency.sparkSession
+    itemsFrequency.createOrReplaceTempView("items_frequency")
 
-    val mostFrequentItem = spark.sql("""
-        SELECT *
-        FROM items_frequency
-        ORDER BY count DESC, aid ASC
-        LIMIT 1
+    itemsFrequency.sparkSession.sql("""
+      SELECT *
+      FROM items_frequency
+      ORDER BY count DESC, aid ASC
+      LIMIT 1
     """)
-
-    // Exposes the most frequent item as a SQL view
-    mostFrequentItem.createOrReplaceTempView("most_frequent_item")
-
-    mostFrequentItem
 
   }
 
@@ -155,43 +142,43 @@ object Occurrence {
    * Returns the 10 products that co-occur the most with the most popular item.
    *
    * @param occurrenceMatrix the co-occurrence matrix DataFrame
+   * @param mostFrequentItem the most frequent item DataFrame
    * @return the 10 products that co-occur the most with the most popular item
    */
-  private def getTop10ProductsOccurrence(occurrenceMatrix: DataFrame): DataFrame = {
+  private def getTop10ProductsOccurrence(occurrenceMatrix: DataFrame, mostFrequentItem: DataFrame): DataFrame = {
 
-    val spark = occurrenceMatrix.sparkSession
+    occurrenceMatrix.createOrReplaceTempView("occurrences")
+    mostFrequentItem.createOrReplaceTempView("most_frequent_item")
+
+    // This approach is more performant because we avoid the OR operator
+    occurrenceMatrix.sparkSession.sql("""
+      SELECT o.aid1 AS aid, o.count
+      FROM occurrences o
+      JOIN most_frequent_item i ON o.aid2 = i.aid
+
+      UNION ALL
+
+      SELECT o.aid2 AS aid, o.count
+      FROM occurrences o
+      JOIN most_frequent_item i ON o.aid1 = i.aid
+
+      ORDER BY count DESC, aid ASC
+      LIMIT 10
+    """)
 
     /*
-    val top10ProductsOccurrence = spark.sql("""
-        SELECT 
-        CASE 
-            WHEN o.aid2 = i.aid THEN o.aid1
-            ELSE o.aid2
-        END AS aid, o.count AS count
-        FROM occurrences o
-        JOIN most_frequent_item i ON o.aid1 = i.aid OR o.aid2 = i.aid
-        ORDER BY count DESC, aid ASC
-        LIMIT 10
+    occurrenceMatrix.sparkSession.sql("""
+      SELECT 
+      CASE 
+          WHEN o.aid2 = i.aid THEN o.aid1
+          ELSE o.aid2
+      END AS aid, o.count AS count
+      FROM occurrences o
+      JOIN most_frequent_item i ON o.aid1 = i.aid OR o.aid2 = i.aid
+      ORDER BY count DESC, aid ASC
+      LIMIT 10
     """)
     */
-
-    // This approach is more performant because we avoid the OR operation
-    val top10ProductsOccurrence = spark.sql("""
-        SELECT o.aid1 AS aid, o.count
-        FROM occurrences o
-        JOIN most_frequent_item i ON o.aid2 = i.aid
-
-        UNION ALL
-
-        SELECT o.aid2 AS aid, o.count
-        FROM occurrences o
-        JOIN most_frequent_item i ON o.aid1 = i.aid
-
-        ORDER BY count DESC, aid ASC
-        LIMIT 10
-    """)
-
-    top10ProductsOccurrence
 
   }
 
@@ -199,26 +186,20 @@ object Occurrence {
    * Returns the similarity matrix derived from the co-occurrence one.
    *
    * @param occurrenceMatrix the co-occurrence matrix DataFrame
+   * @param itemsFrequency the items frequency DataFrame
    * @return the similarity matrix derived from the co-occurrence one
    */
-  private def getSimilarityMatrix(occurrenceMatrix: DataFrame): DataFrame = {
+  def getSimilarityMatrix(occurrenceMatrix: DataFrame, itemsFrequency: DataFrame): DataFrame = {
 
-    val spark = occurrenceMatrix.sparkSession
+    occurrenceMatrix.createOrReplaceTempView("occurrences")
+    itemsFrequency.createOrReplaceTempView("items_frequency")
 
-    val similarityMatrix = spark.sql("""
-        SELECT o.aid1 AS aid1, o.aid2 AS aid2, o.count AS count, (o.count / SQRT(f1.count * f2.count)) AS similarity
-        FROM occurrences o
-        JOIN items_frequency f1 ON o.aid1 = f1.aid
-        JOIN items_frequency f2 ON o.aid2 = f2.aid
+    occurrenceMatrix.sparkSession.sql("""
+      SELECT o.aid1 AS aid1, o.aid2 AS aid2, o.count AS count, (o.count / SQRT(f1.count * f2.count)) AS similarity
+      FROM occurrences o
+      JOIN items_frequency f1 ON o.aid1 = f1.aid
+      JOIN items_frequency f2 ON o.aid2 = f2.aid
     """)
-
-    // Persists the similarity matrix to avoid recomputing it after the first action
-    similarityMatrix.persist()
-
-    // Exposes the similarity matrix as a SQL view
-    similarityMatrix.createOrReplaceTempView("similarities")
-
-    similarityMatrix
 
   }
 
@@ -226,43 +207,43 @@ object Occurrence {
    * Returns the 10 items with the highest similarity to the most popular item.
    *
    * @param similarityMatrix the similarity matrix DataFrame
+   * @param mostFrequentItem the most frequent item DataFrame
    * @return the 10 items with the highest similarity to the most popular item
    */
-  private def getTop10ItemsSimilarity(similarityMatrix: DataFrame): DataFrame = {
+  private def getTop10ItemsSimilarity(similarityMatrix: DataFrame, mostFrequentItem: DataFrame): DataFrame = {
 
-    val spark = similarityMatrix.sparkSession
+    similarityMatrix.createOrReplaceTempView("similarities")
+    mostFrequentItem.createOrReplaceTempView("most_frequent_item")
+
+    // This approach is more performant because we avoid the OR operator
+    similarityMatrix.sparkSession.sql("""
+      SELECT s.aid1 AS aid, s.count AS count, s.similarity AS similarity
+      FROM similarities s
+      JOIN most_frequent_item i ON s.aid2 = i.aid
+
+      UNION ALL
+
+      SELECT s.aid2 AS aid, s.count AS count, s.similarity AS similarity
+      FROM similarities s
+      JOIN most_frequent_item i ON s.aid1 = i.aid
+
+      ORDER BY similarity DESC, aid ASC
+      LIMIT 10
+    """)
 
     /*
-    val top10ItemsSimilarity = spark.sql("""
-        SELECT 
-        CASE 
-            WHEN s.aid2 = i.aid THEN s.aid1
-            ELSE s.aid2
-        END AS aid, s.count AS count, s.similarity AS similarity
-        FROM similarities s
-        JOIN most_frequent_item i ON s.aid1 = i.aid OR s.aid2 = i.aid
-        ORDER BY similarity DESC, count DESC, aid ASC
-        LIMIT 10
+    similarityMatrix.sparkSession.sql("""
+      SELECT 
+      CASE 
+          WHEN s.aid2 = i.aid THEN s.aid1
+          ELSE s.aid2
+      END AS aid, s.count AS count, s.similarity AS similarity
+      FROM similarities s
+      JOIN most_frequent_item i ON s.aid1 = i.aid OR s.aid2 = i.aid
+      ORDER BY similarity DESC, count DESC, aid ASC
+      LIMIT 10
     """)
     */
-
-    // This approach is more performant because we avoid the OR operation
-    val top10ItemsSimilarity = spark.sql("""
-        SELECT s.aid1 AS aid, s.count AS count, s.similarity AS similarity
-        FROM similarities s
-        JOIN most_frequent_item i ON s.aid2 = i.aid
-
-        UNION ALL
-
-        SELECT s.aid2 AS aid, s.count AS count, s.similarity AS similarity
-        FROM similarities s
-        JOIN most_frequent_item i ON s.aid1 = i.aid
-
-        ORDER BY similarity DESC, aid ASC
-        LIMIT 10
-    """)
-
-    top10ItemsSimilarity
 
   }
 
@@ -275,9 +256,13 @@ object Occurrence {
 
     Display.displayOccurrence()
 
+    val spark = occurrence.occurrenceMatrix.sparkSession
+
     var actualTime = System.nanoTime()
     occurrence.occurrenceMatrix.count()
     println(s"\n--> OCCURRENCE PROCESS DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
+
+    Display.displayCache(spark, true, Array("occurrence matrix"))
 
     actualTime = System.nanoTime()
     println("----> The item that appears in the largest number of unique shopping sessions\n")
@@ -288,6 +273,8 @@ object Occurrence {
         println(s"RESULT\tPOP\t${aid}\t${count}")
     }
     println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
+
+    Display.displayCache(spark, true, Array("items frequency", "most frequent item"))
 
     var rank = 1
     actualTime = System.nanoTime()
@@ -318,6 +305,14 @@ object Occurrence {
     occurrence.similarityMatrix.count()
     println(s"--> SIMILARITY PROCESS DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
 
+    Display.displayCache(spark, true, Array("similarity matrix"))
+
+    occurrence.occurrenceMatrix.unpersist()
+    Display.displayCache(spark, false, Array("occurrence matrix"))
+
+    occurrence.itemsFrequency.unpersist()
+    Display.displayCache(spark, false, Array("items frequency"))
+
     rank = 1
     actualTime = System.nanoTime()
     println("----> The 10 items with the highest similarity to the most popular item\n")
@@ -329,7 +324,69 @@ object Occurrence {
         println(s"RESULT\tSIM\t${rank}\t${aid}\t${count}\t${similarity}")
         rank += 1
     }
-    println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}")
+    println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
+
+    occurrence.mostFrequentItem.unpersist()
+    Display.displayCache(spark, false, Array("most frequent item"))
+
+    // similarityMatrix is not unpersisted here because it is still used by the recommendations
+
+  }
+
+  /**
+   * Outputs the structured co-occurrence analytics results in the demanded format.
+   *
+   * @param occurrence the structured co-occurrence analytics results
+   */
+  def outputV2(occurrence: OccurrenceResults): Unit = {
+
+    Display.displayOccurrence()
+
+    Display.displayEqualitySymbols()
+
+    occurrence.mostFrequentItem.collect().foreach { row: Row =>
+        val aid = row.getAs[Long]("aid")
+        val count = row.getAs[Long]("count")
+        println(s"RESULT\tPOP\t${aid}\t${count}")
+    }
+
+    var rank = 1
+    occurrence.top10FrequentPairs.collect().foreach { row: Row =>
+        val aid1 = row.getAs[Long]("aid1")
+        val aid2 = row.getAs[Long]("aid2")
+        val count = row.getAs[Long]("count")
+        println(s"RESULT\tTOP\t${rank}\t${aid1}\t${aid2}\t${count}")
+        rank += 1
+    }
+
+    rank = 1
+    occurrence.top10ProductsOccurrence.collect().foreach { row: Row =>
+        val aid = row.getAs[Long]("aid")
+        val count = row.getAs[Long]("count")
+        println(s"RESULT\tCNT\t${rank}\t${aid}\t${count}")
+        rank += 1
+    }
+
+    occurrence.similarityMatrix.count()
+
+    occurrence.itemsFrequency.unpersist()
+
+    rank = 1
+    occurrence.top10ItemsSimilarity.collect().foreach { row: Row =>
+        val aid = row.getAs[Long]("aid")
+        val count = row.getAs[Long]("count")
+        val similarity = BigDecimal(row.getAs[Double]("similarity")).setScale(4, BigDecimal.RoundingMode.HALF_UP)
+        println(s"RESULT\tSIM\t${rank}\t${aid}\t${count}\t${similarity}")
+        rank += 1
+    }
+
+    occurrence.mostFrequentItem.unpersist()
+
+    occurrence.occurrenceMatrix.unpersist()
+
+    Display.displayEqualitySymbols()
+
+    // similarityMatrix is not unpersisted here because it is still used by the recommendations
 
   }
 

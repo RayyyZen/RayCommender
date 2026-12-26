@@ -13,3 +13,20 @@ text/bdp.pdf
 **/checkpointDir/
 
 *.jsonl
+.bloop/
+
+data/input/
+data/output/
+data/history/
+
+# Metals / Bloop
+.metals/
+.bloop/
+.bsp/
+project/metals.sbt
+project/project/metals.sbt
+project/project/project/metals.sbt
+
+# sbt
+target/
+project/target/

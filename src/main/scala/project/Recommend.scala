@@ -1,8 +1,8 @@
 package project
 
-import project.display._
-import project.time._
-import project.dataloader._
+import project.display.Display
+import project.time.Time
+import project.data.DataLoader
 import project.analytics._
 import project.occurrence._
 import project.recommendations._
@@ -15,9 +15,9 @@ import org.apache.spark.sql.DataFrame
  * displays some processed data and outputs the final results.
  * NOTE : THERE IS A BUG IN THE 4.0.0 SPARK VERSION THAT CREATES AFTER EACH spark-submit IF YOU USE createOrReplaceTempView FOR EXAMPLE AN EMPTY 'artifacts' FOLDER
  *
- * Usage: `spark-submit --master "local[*]" ./project.jar <input-jsonl-path>`
+ * Usage: `spark-submit --master <master-url> --class project.Recommend ./project.jar <input-jsonl-path>`
  */
-object Main {
+object Recommend {
   
   /**
    * Runs the full data processing pipeline.
@@ -29,7 +29,7 @@ object Main {
     // Checks if the .jsonl input file was given as an argument
     require(
       args.length == 1,
-      "Usage: Main <input-jsonl-path>"
+      "Usage: spark-submit --master <master-url> --class project.Recommend ./project.jar <input-jsonl-path>"
     )
 
     // Without .master("local[*]") to let the spark submit command specify it
@@ -51,15 +51,16 @@ object Main {
     Display.displayDashes()
 
     val records: DataFrame = DataLoader.load(spark, args(0))
+    // Persists the records to avoid recomputing them after the first action
+    records.persist()
 
     val analytics: AnalyticsResults = Analytics.process(records)
     val occurrence: OccurrenceResults = Occurrence.process(records)
-    val recommendations: RecommendationsResults = Recommendations.process(records)
-    
+    val recommendations: RecommendationsResults = Recommendations.process(records, occurrence.similarityMatrix)
+
+    // The actual demanded output format
     Analytics.output(analytics)
     Occurrence.output(occurrence)
-    // Because the previously persisted occurrence matrix will not be used anymore for the recommendations (only records and similarity matrix are reused)
-    occurrence.occurrenceMatrix.unpersist()
     Recommendations.output(recommendations)
 
     // Displays dashes in ASCII Art to mark the end of the big data processing

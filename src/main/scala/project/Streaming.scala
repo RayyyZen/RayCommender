@@ -1,0 +1,127 @@
+package project
+
+import org.apache.spark.sql.SparkSession
+import org.apache.spark.sql.DataFrame
+
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.util.Comparator
+
+import scala.util.Using
+
+import project.display.Display
+import project.time.Time
+import project.data.DataLoader
+
+import project.streaming.config._
+import project.streaming.recommendations.RecommendationsStream
+import project.streaming.business._
+
+/**
+ * Entry point: loads the history records, computes the stream recommendations,
+ * runs the business analytics, and outputs the results.
+ * The configuration is read from the JSON file given by the BDP_STREAM_CONFIG environment variable (default values if absent).
+ *
+ * Usage: `spark-submit --master <master-url> --class project.Streaming project.jar <history-jsonl-path> <input-folder-path> <output-folder-path>`
+ */
+object Streaming {
+  
+  /**
+   * Runs the full streaming data processing pipeline.
+   *
+   * @param args command-line arguments with args(0) as the path of the history .jsonl file, args(1) as the path of the input folder and args(2) as the path of the output folder
+   */
+  def main(args: Array[String]): Unit = {
+
+    // Checks if the number of arguments is right
+    require(
+      args.length == 3,
+      "Usage: spark-submit --master <master-url> --class project.Streaming project.jar <history-jsonl-path> <input-folder-path> <output-folder-path>"
+    )
+
+    // Without .master("local[*]") to let the spark submit command specify it
+    val spark = SparkSession.builder()
+      .appName("RayCommenderStream")
+      .getOrCreate()
+    
+    // Avoids unnecessary logs
+    spark.sparkContext.setLogLevel("ERROR")
+
+    // Formats the output timestamps in UTC (date_format uses the session time zone, and the output ends with 'Z')
+    spark.conf.set("spark.sql.session.timeZone", "UTC")
+
+    // Displays the name of the project in ASCII Art
+    Display.displayName()
+
+    println("-> START PROCESSING\n")
+
+    val actualTime = System.nanoTime()
+
+    val history = args(0)
+    val input   = args(1)
+    val output  = args(2)
+
+    // Internal recommendations log, next to the output folder
+    val recLogPath = Paths.get(output).toAbsolutePath.resolveSibling("recLog")
+
+    // Deletes the previous run's log, then recreates an empty folder
+    if (Files.exists(recLogPath)) {
+      Using.resource(Files.walk(recLogPath)) { paths =>
+        // Deletes the files before the folders containing them (a non-empty folder can not be deleted)
+        paths.sorted(Comparator.reverseOrder()).forEach(p => Files.delete(p))
+      }
+    }
+    // Creates recLog after being deleted with its folders and files
+    Files.createDirectories(recLogPath)
+
+    val recLogDir = recLogPath.toString
+
+    // The maximum lateness tolerated for a streaming event, used as the watermark delay
+    val watermarkDelayMinutes = 20
+
+    // Displays dashes in ASCII Art to mark the start of the big data processing
+    Display.displayDashes()
+
+    // Displays "Streaming" in ASCII Art
+    Display.displayStreaming()
+
+    // Configuration settings loading
+    val config: ConfigSettings = Config.loadConfig(spark)
+    println(config)
+
+    // Recommendations stream processing
+    val recordsHistory: DataFrame = DataLoader.load(spark, history).persist()
+    val recordsStream: DataFrame = DataLoader.loadStream(spark, input)
+    RecommendationsStream.process(spark, recordsHistory, recordsStream, output, recLogDir)
+    recordsHistory.unpersist()
+
+    // BUSINESS ANALYTICS
+
+    // Summary stream processing
+    val recLogStream: DataFrame = DataLoader.loadRecLog(spark, recLogDir)
+    Summary.process(recLogStream, output, watermarkDelayMinutes, config)
+
+    // Alerts stream processing
+    Alerts.process(spark, recordsStream, output, watermarkDelayMinutes, config)
+
+    try {
+
+      spark.streams.awaitAnyTermination()
+
+    } finally {
+
+      // Stops the ones still running
+      spark.streams.active.foreach(_.stop())
+
+      // Displays dashes in ASCII Art to mark the end of the big data processing
+      Display.displayDashes()
+
+      println(s"\n-> END PROCESSING (TOTAL DURATION : ${Time.format(System.nanoTime() - actualTime)})\n")
+
+      spark.stop()
+
+    }
+
+  }
+  
+}

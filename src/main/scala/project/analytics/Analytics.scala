@@ -1,9 +1,10 @@
 package project.analytics
 
-import project.display._
-import project.time._
+import project.display.Display
+import project.time.Time
 
 import org.apache.spark.sql.DataFrame
+import org.apache.spark.sql.Row
 
 import org.apache.spark.sql.functions._
 
@@ -25,6 +26,7 @@ object Analytics {
       .groupBy(col("aid"), col("type"))
       .agg(count("*").as("count"))
 
+    // Persists the productsByTypeCount DataFrame as it will be used 3 times
     productsByTypeCount.persist()
 
     val mostFrequentProductByClicks = getMostFrequentProductPerType(productsByTypeCount, "clicks")
@@ -43,6 +45,7 @@ object Analytics {
 
     AnalyticsResults(
       records,
+      productsByTypeCount,
       mostFrequentProductByClicks,
       mostFrequentProductByCarts,
       mostFrequentProductByOrders,
@@ -51,6 +54,7 @@ object Analytics {
       sessionDurationDistribution,
       averageTimeBetweenClickAndOrder
     )
+
   }
 
   /**
@@ -101,7 +105,7 @@ object Analytics {
       .groupBy(col("aid"))
       .agg(count("*").as("count"))
       .join(productsCartCount, "aid", "inner")
-      .select(col("aid"), (col("count") / col("count_cart")).as("conversion_rate"))
+      .select(col("aid"), (col("count") / col("count_cart")).as("conversion_rate"), col("count_cart"))
       .orderBy(col("conversion_rate").desc, col("aid").asc)
       .limit(1)
 
@@ -219,6 +223,7 @@ object Analytics {
 
   /**
    * Outputs the analytics results.
+   * It also unpersists the DataFrames that are no longer used.
    *
    * @param analytics the analytics results
    */
@@ -226,9 +231,13 @@ object Analytics {
 
     Display.displayAnalytics()
 
+    val spark = analytics.records.sparkSession
+
     var actualTime = System.nanoTime()
     analytics.records.count()
     println(s"\n--> RECORDS PROCESS DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
+
+    Display.displayCache(spark, true, Array("records"))
 
     actualTime = System.nanoTime()
     println("----> Records Schema\n")
@@ -240,6 +249,8 @@ object Analytics {
     analytics.mostFrequentProductByClicks.show()
     println(s"----> DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
 
+    Display.displayCache(spark, true, Array("products by type count"))
+
     actualTime = System.nanoTime()
     println("----> Most frequent product by carts\n")
     analytics.mostFrequentProductByCarts.show()
@@ -249,6 +260,9 @@ object Analytics {
     println("----> Most frequent product by orders\n")
     analytics.mostFrequentProductByOrders.show()
     println(s"----> DURATION : ${Time.format(System.nanoTime() - actualTime)}\n")
+
+    analytics.productsByTypeCount.unpersist()
+    Display.displayCache(spark, false, Array("products by type count"))
 
     actualTime = System.nanoTime()
     println("----> Highest conversion rate product\n")
@@ -267,8 +281,66 @@ object Analytics {
 
     actualTime = System.nanoTime()
     println("----> Average time between click and order\n")
-    analytics.averageTimeBetweenClickAndOrder.show()
-    println(s"----> DURATION : ${Time.format(System.nanoTime() - actualTime)}")
+    val nsInMs = 1000000L
+    analytics.averageTimeBetweenClickAndOrder.collect().foreach { row: Row =>
+        val averageTime = row.getAs[Double]("average_time")
+        val geometricMean = row.getAs[Double]("geometric_mean")
+        val medianTime = row.getAs[Double]("median")
+
+        println(s"Average time : ${Time.format((averageTime * nsInMs).toLong)} ($averageTime ms)")
+        println(s"Geometric mean time : ${Time.format((geometricMean * nsInMs).toLong)} ($geometricMean ms)")
+        println(s"Median : ${Time.format((medianTime * nsInMs).toLong)} ($medianTime ms)")
+    }
+    println(s"\n----> DURATION : ${Time.format(System.nanoTime() - actualTime)}")
+
+  }
+
+  /**
+   * Outputs the analytics results in the demanded format.
+   * It also unpersists the DataFrames that are no longer used.
+   *
+   * @param analytics the analytics results
+   */
+  def outputV2(analytics: AnalyticsResults): Unit = {
+
+    Display.displayAnalytics()
+
+    analytics.records.count()
+
+    println("----> Records Schema\n")
+    analytics.records.printSchema()
+
+    println("----> Most frequent product by clicks\n")
+    analytics.mostFrequentProductByClicks.show()
+
+    println("----> Most frequent product by carts\n")
+    analytics.mostFrequentProductByCarts.show()
+
+    println("----> Most frequent product by orders\n")
+    analytics.mostFrequentProductByOrders.show()
+
+    analytics.productsByTypeCount.unpersist()
+
+    println("----> Highest conversion rate product\n")
+    analytics.highestConversionRateProduct.show()
+
+    println("----> Session number of events distribution\n")
+    analytics.sessionNumberOfEventsDistribution.show()
+
+    println("----> Session duration distribution\n")
+    analytics.sessionDurationDistribution.show()
+
+    println("----> Average time between click and order\n")
+    val nsInMs = 1000000L
+    analytics.averageTimeBetweenClickAndOrder.collect().foreach { row: Row =>
+        val averageTime = row.getAs[Double]("average_time")
+        val geometricMean = row.getAs[Double]("geometric_mean")
+        val medianTime = row.getAs[Double]("median")
+
+        println(s"Average time : ${Time.format((averageTime * nsInMs).toLong)} ($averageTime ms)")
+        println(s"Geometric mean time : ${Time.format((geometricMean * nsInMs).toLong)} ($geometricMean ms)")
+        println(s"Median : ${Time.format((medianTime * nsInMs).toLong)} ($medianTime ms)")
+    }
 
   }
 
