@@ -58,7 +58,8 @@ object Config {
 
           val row = allRows(0)
 
-          for (param <- configValues.keys) {
+          // toList copies the keys: the map is modified in the loop, and modifying a map while iterating over it can skip keys
+          for (param <- configValues.keys.toList) {
 
             // The value is null if the param is absent from the file, because the schema is forced
             val index = row.fieldIndex(param)
