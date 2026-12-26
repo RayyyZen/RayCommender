@@ -340,8 +340,7 @@ object Occurrence {
    */
   def outputV2(occurrence: OccurrenceResults): Unit = {
 
-    Display.displayOccurrence()
-
+    println("")
     Display.displayEqualitySymbols()
 
     occurrence.mostFrequentItem.collect().foreach { row: Row =>
@@ -383,8 +382,6 @@ object Occurrence {
     occurrence.mostFrequentItem.unpersist()
 
     occurrence.occurrenceMatrix.unpersist()
-
-    Display.displayEqualitySymbols()
 
     // similarityMatrix is not unpersisted here because it is still used by the recommendations
 

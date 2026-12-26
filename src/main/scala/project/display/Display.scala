@@ -3,6 +3,8 @@ package project.display
 import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.SparkSession
 
+import project.streaming.config.ConfigSettings
+
 /**
  * Display helpers: ASCII art banners and cache information.
  */
@@ -27,6 +29,20 @@ object Display {
  __   __________________________________________________________________________________   __
    | |                                                                                  | |  
     """)
+
+  }
+
+  /**
+   * Displays Dashes.
+   */
+  def displayDashes(): Unit = {
+
+    // .stripMargin removes everything that comes before the first '|' of each line, so the ASCII art can be indented without extra blank lines
+    println(
+      """| __| |__________________________________________________________________________________| |__
+         | __   __________________________________________________________________________________   __
+         |   | |                                                                                  | |   """
+         .stripMargin)
 
   }
 
@@ -92,16 +108,20 @@ object Display {
   }
 
   /**
-   * Displays Dashes.
+   * Displays the streaming configuration settings
+   * 
+   * @param config the configuration settings
    */
-  def displayDashes(): Unit = {
+  def displayConfig(config: ConfigSettings): Unit = {
 
-    // .stripMargin removes everything that comes before the first '|' of each line, so the ASCII art can be indented without extra blank lines
-    println(
-      """| __| |__________________________________________________________________________________| |__
-         | __   __________________________________________________________________________________   __
-         |   | |                                                                                  | |   """
-         .stripMargin)
+    println("Configuration Settings")
+    println(s"-> summary_window_minutes  : ${config.summary_window_minutes}")
+    println(s"-> summary_slide_minutes   : ${config.summary_slide_minutes}")
+    println(s"-> alert_window_minutes    : ${config.alert_window_minutes}")
+    println(s"-> alert_session_threshold : ${config.alert_session_threshold}")
+    println(s"-> alert_cooldown_minutes  : ${config.alert_cooldown_minutes}")
+
+    println("")
 
   }
 

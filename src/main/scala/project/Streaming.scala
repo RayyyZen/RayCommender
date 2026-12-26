@@ -47,6 +47,10 @@ object Streaming {
     // Avoids unnecessary logs
     spark.sparkContext.setLogLevel("ERROR")
 
+    // Disables the constraint propagation of the optimizer: Spark 4 fails to compute the constraints
+    // of some unions when they are checkpointed (key not found on a union column) such as the nonEligible DataFrame (alerts) with the lastAlertTs column
+    spark.conf.set("spark.sql.constraintPropagation.enabled", "false")
+
     // Formats the output timestamps in UTC (date_format uses the session time zone, and the output ends with 'Z')
     spark.conf.set("spark.sql.session.timeZone", "UTC")
 
@@ -61,8 +65,8 @@ object Streaming {
     val input   = args(1)
     val output  = args(2)
 
-    // Internal recommendations log, next to the output folder
-    val recLogPath = Paths.get(output).toAbsolutePath.resolveSibling("recLog")
+    // Internal recommendations log, next to the input folder
+    val recLogPath = Paths.get(input).toAbsolutePath.resolveSibling("recLog")
 
     // Deletes the previous run's log, then recreates an empty folder
     if (Files.exists(recLogPath)) {
@@ -87,7 +91,7 @@ object Streaming {
 
     // Configuration settings loading
     val config: ConfigSettings = Config.loadConfig(spark)
-    println(config)
+    Display.displayConfig(config)
 
     // Recommendations stream processing
     val recordsHistory: DataFrame = DataLoader.load(spark, history).persist()

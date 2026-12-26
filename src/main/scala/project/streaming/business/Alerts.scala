@@ -10,6 +10,7 @@ import org.apache.spark.sql.functions._
 import project.data.Schemas
 import project.streaming.config.ConfigSettings
 import project.streaming.OutputLock
+import project.streaming.OutputWriter
 
 /**
  * Emits popularity alerts when a product appears in enough distinct sessions within a sliding event-time window.
@@ -44,10 +45,7 @@ object Alerts {
       nonEligible = updateNonEligible(nonEligible, alerts).localCheckpoint()
  
       OutputLock.synchronized {
-        alerts
-          .write
-          .mode("append")
-          .json(output)
+        OutputWriter.write(alerts, output)
       }
 
       batch.unpersist()
@@ -92,12 +90,15 @@ object Alerts {
    */
   private def updateAllRecords(allRecords: DataFrame, batch: DataFrame, watermarkDelayMinutes: Int, config: ConfigSettings): DataFrame = {
 
+    allRecords.createOrReplaceTempView("previous_records")
     allRecords.unionByName(batch).createOrReplaceTempView("combined")
 
+    // The max is taken on the previous batches only, so that a batch covering a long period keeps all its records
+    // The COALESCE() resolves the problem at the first iteration where previous_records is empty and the max would be equal to NULL
     allRecords.sparkSession.sql(s"""
       SELECT * 
       FROM combined
-      WHERE (SELECT MAX(ts) FROM combined) - ts < ${(config.alert_window_minutes + watermarkDelayMinutes) * 60 * 1000}
+      WHERE COALESCE((SELECT MAX(ts) FROM previous_records), ts) - ts < ${(config.alert_window_minutes + watermarkDelayMinutes) * 60 * 1000}
     """)
 
   }

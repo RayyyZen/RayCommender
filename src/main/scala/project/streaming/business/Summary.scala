@@ -7,6 +7,7 @@ import org.apache.spark.sql.functions._
 
 import project.streaming.config.ConfigSettings
 import project.streaming.OutputLock
+import project.streaming.OutputWriter
 
 /**
  * Summarizes the most recommended products over sliding event-time windows.
@@ -30,10 +31,7 @@ object Summary {
     val processBatch: (DataFrame, Long) => Unit = (batch, _) => {
 
       OutputLock.synchronized {
-        getTopRecommendations(batch)
-          .write
-          .mode("append")
-          .json(output)
+        OutputWriter.write(getTopRecommendations(batch), output)
       }
 
     }

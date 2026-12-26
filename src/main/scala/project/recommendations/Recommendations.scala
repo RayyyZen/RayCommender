@@ -347,10 +347,6 @@ object Recommendations {
    */
   def outputV2(recommendations: RecommendationsResults): Unit = {
 
-    Display.displayRecommendations()
-
-    Display.displayEqualitySymbols()
-
     recommendations.recommendations.count()
 
     var rank = 1
@@ -370,6 +366,7 @@ object Recommendations {
     }
 
     Display.displayEqualitySymbols()
+    println("")
   
   }
 

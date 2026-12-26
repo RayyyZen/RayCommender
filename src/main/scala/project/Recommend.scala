@@ -59,9 +59,9 @@ object Recommend {
     val recommendations: RecommendationsResults = Recommendations.process(records, occurrence.similarityMatrix)
 
     // The actual demanded output format
-    Analytics.output(analytics)
-    Occurrence.output(occurrence)
-    Recommendations.output(recommendations)
+    Analytics.outputV2(analytics)
+    Occurrence.outputV2(occurrence)
+    Recommendations.outputV2(recommendations)
 
     // Displays dashes in ASCII Art to mark the end of the big data processing
     Display.displayDashes()

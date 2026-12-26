@@ -9,6 +9,7 @@ import org.apache.spark.sql.functions._
 import project.occurrence.Occurrence
 import project.recommendations.Recommendations
 import project.streaming.OutputLock
+import project.streaming.OutputWriter
 
 /**
  * Analyzes the streaming recommendations of the sessions and outputs the results.
@@ -46,11 +47,11 @@ object RecommendationsStream {
 
       // Used by the streaming summary job
       val recLog = getRecLog(batch, recommendations)
-      recLog.write.mode("append").json(recLogDir)
+      OutputWriter.write(recLog, recLogDir)
 
       val predictions = getFormatPredictions(batch, recommendations)
       OutputLock.synchronized {
-        predictions.write.mode("append").json(output)
+        OutputWriter.write(predictions, output)
       }
 
       batch.unpersist()
