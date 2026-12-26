@@ -19,6 +19,9 @@ object Config {
    */
   def loadConfig(spark: SparkSession): ConfigSettings = {
 
+    // Needed for .toDS() on a Scala collection
+    import spark.implicits._
+
     // Default settings
     val configValues = mutable.Map[String, Int] (
         "summary_window_minutes"  -> 60,
@@ -36,14 +39,19 @@ object Config {
 
         try {
 
+          // The file is read by the driver: the workers only see the data folder, while the configuration can be anywhere
+          // _.mkString reads the file and puts the content in a single String (the _. represents the opened file)
+          val text = scala.util.Using.resource(scala.io.Source.fromFile(path))(_.mkString)
+
           val allRows = spark
             .read
-            .option("multiLine", true)
             // Raises an exception if invalid json file
             .option("mode", "FAILFAST")
             // If a column is omitted spark will add it with a value null without raising an exception
             .schema(Schemas.config)
-            .json(path)
+            // Seq(text) creates a scala collection containing 1 String: text
+            // .toDS() turns it into a Dataset[String], so that Spark parses the content instead of reading a file
+            .json(Seq(text).toDS())
             .collect()
 
           require(allRows.length == 1, "the configuration file must contain exactly one JSON object")
@@ -52,7 +60,7 @@ object Config {
 
           for (param <- configValues.keys) {
 
-            // Returns Null if param does not exist in the row because we forced the schema
+            // The value is null if the param is absent from the file, because the schema is forced
             val index = row.fieldIndex(param)
 
             if (!row.isNullAt(index)) {
