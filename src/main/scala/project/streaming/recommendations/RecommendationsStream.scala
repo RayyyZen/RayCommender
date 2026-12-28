@@ -8,8 +8,7 @@ import org.apache.spark.sql.functions._
 
 import project.occurrence.Occurrence
 import project.recommendations.Recommendations
-import project.streaming.OutputLock
-import project.streaming.OutputWriter
+import project.streaming.KafkaWriter
 
 /**
  * Analyzes the streaming recommendations of the sessions and outputs the results.
@@ -24,11 +23,12 @@ object RecommendationsStream {
    * @param spark the spark session
    * @param recordsHistory the records from the history file used to seed the recommendation model
    * @param recordsStream the streaming records from the input folder
-   * @param output the output folder containing the streaming analytics results
-   * @param recLogDir the recommendations log folder containing the processed recommendations
+   * @param bootstrapServers the Kafka bootstrap servers
+   * @param recLogTopic the Kafka topic containing the processed recommendations log
+   * @param predictionsTopic the Kafka topic containing the processed predictions
    * @return the running streaming query, which the caller can wait for, monitor or stop
    */
-  def process(spark: SparkSession, recordsHistory: DataFrame, recordsStream: DataFrame, output: String, recLogDir: String): StreamingQuery = {
+  def process(spark: SparkSession, recordsHistory: DataFrame, recordsStream: DataFrame, bootstrapServers: String, recLogTopic: String, predictionsTopic: String): StreamingQuery = {
 
     var itemsFrequency   = Occurrence.getItemsFrequency(recordsHistory).localCheckpoint()
     var occurrenceMatrix = Occurrence.getOccurrenceMatrix(recordsHistory).localCheckpoint()
@@ -47,12 +47,10 @@ object RecommendationsStream {
 
       // Used by the streaming summary job
       val recLog = getRecLog(batch, recommendations)
-      OutputWriter.write(recLog, recLogDir)
+      KafkaWriter.write(recLog, bootstrapServers, recLogTopic, Some("session"))
 
       val predictions = getFormatPredictions(batch, recommendations)
-      OutputLock.synchronized {
-        OutputWriter.write(predictions, output)
-      }
+      KafkaWriter.write(predictions, bootstrapServers, predictionsTopic, Some("session"))
 
       batch.unpersist()
       recommendations.unpersist()

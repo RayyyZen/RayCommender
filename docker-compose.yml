@@ -3,45 +3,22 @@ services:
     build:
       context: .
       dockerfile: .devcontainer/Dockerfile
+    container_name: dev
+    env_file:
+      - postgres.env
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9094
     volumes:
       - .:/workspace
     working_dir: /workspace
     depends_on:
       - kafka
       - spark-master
-      - flink-jobmanager
     command: sleep infinity
-
-  kafka:
-    image: apache/kafka:4.0.0
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://kafka:9092,DOCKER://kafka:9094,CONTROLLER://kafka:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,DOCKER://kafka:9094
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,DOCKER:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_NUM_PARTITIONS: 3
-    ports:
-      - 9092:9092
-
-  kafka-ui:
-    image: redpandadata/console:v3.1.1
-    ports:
-      - 8082:8080 # exposing UI on host port 8082, container listens on 8080
-    environment:
-      KAFKA_BROKERS: "kafka:9094" 
-    restart: always
-    depends_on:
-      - kafka      
 
   spark-master:
     image: apache/spark:4.0.0-scala2.13-java17-ubuntu
+    container_name: spark-master
     command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "-h", "spark-master"]
     environment:
       - SPARK_MASTER_PORT=7077
@@ -57,6 +34,7 @@ services:
 
   spark-worker:
     image: apache/spark:4.0.0-scala2.13-java17-ubuntu
+    container_name: spark-worker
     command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
     environment:
       - SPARK_MASTER_URL=spark://spark-master:7077 
@@ -66,25 +44,66 @@ services:
       - spark-master
     volumes:
       - ./data/:/workspace/data/:ro
-      
-  flink-jobmanager:
-    image: flink:2.0.0-scala_2.12-java17
-    ports:
-      - 8081:8081
-    command: jobmanager
-    environment:
-      - |
-        FLINK_PROPERTIES=
-        jobmanager.rpc.address: flink-jobmanager
 
-  flink-taskmanager:
-    image: flink:2.0.0-scala_2.12-java17
-    depends_on:
-      - flink-jobmanager
-    command: taskmanager
-    scale: 1
+  kafka:
+    image: apache/kafka:4.0.0
+    container_name: kafka
     environment:
-      - |
-        FLINK_PROPERTIES=
-        jobmanager.rpc.address: flink-jobmanager
-        taskmanager.numberOfTaskSlots: 2        
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://kafka:9092,DOCKER://kafka:9094,CONTROLLER://kafka:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,DOCKER://kafka:9094
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,DOCKER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+    ports:
+      - 9092:9092
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "kafka:9092"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  kafka-ui:
+    image: redpandadata/console:v3.1.1
+    container_name: kafka-ui
+    ports:
+      - 8082:8080 # exposing UI on host port 8082, container listens on 8080
+    environment:
+      KAFKA_BROKERS: "kafka:9094" 
+    restart: always
+    depends_on:
+      - kafka
+
+  postgres:
+    image: postgres:17
+    container_name: postgres
+    env_file:
+      - postgres.env
+    ports:
+      - "25432:5432"
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    container_name: grafana
+    depends_on:
+      - postgres
+    env_file:
+      - postgres.env
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/raycommender.json
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards

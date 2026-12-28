@@ -1,15 +1,17 @@
 [working-directory: '.']
-verify input="data/otto-local.jsonl":
-    @sbt assembly
-    @bash -o pipefail -c 'spark-submit --master spark://spark-master:7077 --class project.Recommend ./project.jar "$1" | python3 scripts/check_output.py' -- {{quote(input)}}
-
 run input="data/otto-local.jsonl":
-    @sbt assembly
     @bash -o pipefail -c 'spark-submit --master spark://spark-master:7077 --class project.Recommend ./project.jar "$1" 2>&1 | { grep -v " INFO " || true; }' -- {{quote(input)}}
 
-srun history="data/history" input="data/input" output="data/output":
-    @sbt assembly
-    @bash -o pipefail -c 'spark-submit --master spark://spark-master:7077 --class project.Streaming project.jar "$1" "$2" "$3" 2>&1 | { grep -v " INFO " || true; }' -- {{quote(history)}} {{quote(input)}} {{quote(output)}}
+srun input="data/input.jsonl": sstop
+    python3 -u python/prepare.py {{quote(input)}}
+    python3 -u python/producer.py > producer.log 2>&1 &
+    python3 -u python/consumer.py > consumer.log 2>&1 &
+    bash -o pipefail -c 'spark-submit --master spark://spark-master:7077 --class project.Streaming project.jar "$1" 2>&1 | { grep -v " INFO " || true; }' -- data/history/history.jsonl > spark.log 2>&1 &
+
+sstop:
+    -pkill -f "[p]roducer.py"
+    -pkill -f "[c]onsumer.py"
+    -pkill -f "[o]rg.apache.spark.deploy.SparkSubmit"
 
 doc :
     @sbt doc

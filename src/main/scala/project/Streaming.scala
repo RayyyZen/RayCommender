@@ -3,12 +3,6 @@ package project
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.DataFrame
 
-import java.nio.file.Files
-import java.nio.file.Paths
-import java.util.Comparator
-
-import scala.util.Using
-
 import project.display.Display
 import project.time.Time
 import project.data.DataLoader
@@ -19,24 +13,24 @@ import project.streaming.business._
 
 /**
  * Entry point: loads the history records, computes the stream recommendations,
- * runs the business analytics, and outputs the results.
+ * runs the business analytics, and outputs the results in Kafka topics.
  * The configuration is read from the JSON file given by the BDP_STREAM_CONFIG environment variable (default values if absent).
  *
- * Usage: `spark-submit --master <master-url> --class project.Streaming project.jar <history-jsonl-path> <input-folder-path> <output-folder-path>`
+ * Usage: `spark-submit --master <master-url> --class project.Streaming project.jar <history-jsonl-path>`
  */
 object Streaming {
   
   /**
    * Runs the full streaming data processing pipeline.
    *
-   * @param args command-line arguments with args(0) as the path of the history .jsonl file, args(1) as the path of the input folder and args(2) as the path of the output folder
+   * @param args command-line arguments with args(0) as the path of the history .jsonl file
    */
   def main(args: Array[String]): Unit = {
 
     // Checks if the number of arguments is right
     require(
-      args.length == 3,
-      "Usage: spark-submit --master <master-url> --class project.Streaming project.jar <history-jsonl-path> <input-folder-path> <output-folder-path>"
+      args.length == 1,
+      "Usage: spark-submit --master <master-url> --class project.Streaming project.jar <history-jsonl-path>"
     )
 
     // Without .master("local[*]") to let the spark submit command specify it
@@ -62,6 +56,8 @@ object Streaming {
     val actualTime = System.nanoTime()
 
     val history = args(0)
+
+    /*
     val input   = args(1)
     val output  = args(2)
 
@@ -79,6 +75,17 @@ object Streaming {
     Files.createDirectories(recLogPath)
 
     val recLogDir = recLogPath.toString
+    */
+
+    // Kafka address inside the Docker network by default, can be overridden with an environment variable
+    val bootstrapServers = sys.env.getOrElse("KAFKA_BOOTSTRAP_SERVERS", "kafka:9094")
+
+    // Kafka topics
+    val sessionsTopic    = "sessions"
+    val recLogTopic      = "recLog"
+    val predictionsTopic = "predictions"
+    val summariesTopic   = "summaries"
+    val alertsTopic      = "alerts"
 
     // The maximum lateness tolerated for a streaming event, used as the watermark delay
     val watermarkDelayMinutes = 20
@@ -95,18 +102,19 @@ object Streaming {
 
     // Recommendations stream processing
     val recordsHistory: DataFrame = DataLoader.load(spark, history).persist()
-    val recordsStream: DataFrame = DataLoader.loadStream(spark, input)
-    RecommendationsStream.process(spark, recordsHistory, recordsStream, output, recLogDir)
+    val recordsStream = DataLoader.loadKafkaStream(spark, bootstrapServers, sessionsTopic)
+    // val recordsStream: DataFrame = DataLoader.loadStream(spark, input)
+    RecommendationsStream.process(spark, recordsHistory, recordsStream, bootstrapServers, recLogTopic, predictionsTopic)
     recordsHistory.unpersist()
 
     // BUSINESS ANALYTICS
 
     // Summary stream processing
-    val recLogStream: DataFrame = DataLoader.loadRecLog(spark, recLogDir)
-    Summary.process(recLogStream, output, watermarkDelayMinutes, config)
+    val recLogStream: DataFrame = DataLoader.loadKafkaRecLog(spark, bootstrapServers, recLogTopic)
+    Summaries.process(recLogStream, watermarkDelayMinutes, config, bootstrapServers, summariesTopic)
 
     // Alerts stream processing
-    Alerts.process(spark, recordsStream, output, watermarkDelayMinutes, config)
+    Alerts.process(spark, recordsStream, watermarkDelayMinutes, config, bootstrapServers, alertsTopic)
 
     try {
 

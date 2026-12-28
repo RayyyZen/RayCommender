@@ -6,33 +6,38 @@ import org.apache.spark.sql.streaming.StreamingQuery
 import org.apache.spark.sql.functions._
 
 import project.streaming.config.ConfigSettings
-import project.streaming.OutputLock
-import project.streaming.OutputWriter
+import project.streaming.KafkaWriter
 
 /**
  * Summarizes the most recommended products over sliding event-time windows.
  */
-object Summary {
+object Summaries {
 
   /**
    * Starts the streaming query that summarizes the recommendations log and writes the summaries to the output folder.
    *
    * @param recLogStream the recommendations log DataFrame containing the processed recommendations
-   * @param output the output folder containing the streaming business analytics results
    * @param watermarkDelayMinutes the maximum lateness of the recommendations in minutes, used as the watermark delay
    * @param config the configuration settings containing the window and slide durations
+   * @param bootstrapServers the Kafka bootstrap servers
+   * @param alertsTopics the Kafka topic containing the processed alerts
    * @return the running streaming query, which the caller can wait for, monitor or stop
    */
-  def process(recLogStream: DataFrame, output: String, watermarkDelayMinutes: Int, config: ConfigSettings): StreamingQuery = {
+  def process(recLogStream: DataFrame, watermarkDelayMinutes: Int, config: ConfigSettings, bootstrapServers: String, summariesTopic: String): StreamingQuery = {
 
     val counts: DataFrame = getRecommendationCounts(recLogStream, watermarkDelayMinutes, config)
 
     // Here the foreachBatch receives finalized counts (with respect to the watermark) that are ready to be processed due to the "append" output mode
     val processBatch: (DataFrame, Long) => Unit = (batch, _) => {
 
+      val summaries = getTopRecommendations(batch)
+      KafkaWriter.write(summaries, bootstrapServers, summariesTopic)
+
+      /*
       OutputLock.synchronized {
         OutputWriter.write(getTopRecommendations(batch), output)
       }
+      */
 
     }
 

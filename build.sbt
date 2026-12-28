@@ -14,8 +14,17 @@ organization := "org.example"
 ThisBuild / scalaVersion := scalaVer
 
 val sparkDependencies = Seq(
-      "org.apache.spark" %% "spark-sql" % sparkVer % "provided"
-      )
+  "org.apache.spark" %% "spark-sql" % sparkVer % "provided",
+  // Not provided: the Kafka connector is not part of the Spark distribution, so it is packaged in the jar
+  "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkVer
+)
+
+// Several dependencies contain the same META-INF files: the service files must be merged (they register the "kafka" source)
+assembly / assemblyMergeStrategy := {
+  case PathList("META-INF", "services", _*) => MergeStrategy.concat
+  case PathList("META-INF", _*)             => MergeStrategy.discard
+  case _                                    => MergeStrategy.first
+}
 
 lazy val root = (project in file(".")).
   settings(

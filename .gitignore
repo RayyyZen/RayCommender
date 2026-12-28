@@ -31,3 +31,4 @@ project/project/project/metals.sbt
 # sbt
 target/
 project/target/
+project.jar

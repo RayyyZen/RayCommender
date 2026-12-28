@@ -9,8 +9,7 @@ import org.apache.spark.sql.functions._
 
 import project.data.Schemas
 import project.streaming.config.ConfigSettings
-import project.streaming.OutputLock
-import project.streaming.OutputWriter
+import project.streaming.KafkaWriter
 
 /**
  * Emits popularity alerts when a product appears in enough distinct sessions within a sliding event-time window.
@@ -22,12 +21,13 @@ object Alerts {
    *
    * @param spark the spark session
    * @param recordsStream the streaming records from the input folder
-   * @param output the output folder containing the streaming business analytics results
    * @param watermarkDelayMinutes the maximum lateness of the records in minutes, used as the watermark delay
    * @param config the configuration settings concerning the alerts
+   * @param bootstrapServers the Kafka bootstrap servers
+   * @param alertsTopics the Kafka topic containing the processed alerts
    * @return the running streaming query, which the caller can wait for, monitor or stop
    */
-  def process(spark: SparkSession, recordsStream: DataFrame, output: String, watermarkDelayMinutes: Int, config: ConfigSettings): StreamingQuery = {
+  def process(spark: SparkSession, recordsStream: DataFrame, watermarkDelayMinutes: Int, config: ConfigSettings, bootstrapServers: String, alertsTopic: String): StreamingQuery = {
   
     var allRecords = spark.createDataFrame(spark.sparkContext.emptyRDD[Row], Schemas.records)
     var nonEligible = spark.createDataFrame(spark.sparkContext.emptyRDD[Row], Schemas.cooldown)
@@ -44,9 +44,13 @@ object Alerts {
 
       nonEligible = updateNonEligible(nonEligible, alerts).localCheckpoint()
  
+      KafkaWriter.write(alerts, bootstrapServers, alertsTopic, Some("aid"))
+
+      /*
       OutputLock.synchronized {
         OutputWriter.write(alerts, output)
       }
+      */
 
       batch.unpersist()
       alerts.unpersist()
