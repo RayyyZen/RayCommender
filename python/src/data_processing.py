@@ -1,12 +1,14 @@
 import os
 import json
 
+
 def check_prepare_arguments(args):
     if not args.input_file.is_file():
         raise FileNotFoundError(f"File does not exist: {args.input_file}")
     
     if not 0 < args.stream_size < 1:
         raise ValueError("<stream_size> must be between 0 and 1")
+
 
 def check_producer_arguments(args):
     if args.min_sessions < 1 or args.max_sessions < 1 or args.min_sessions > args.max_sessions:

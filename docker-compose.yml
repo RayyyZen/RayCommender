@@ -12,9 +12,12 @@ services:
       - .:/workspace
     working_dir: /workspace
     depends_on:
-      - kafka
       - spark-master
+      - kafka
+      - postgres
     command: sleep infinity
+    ports:
+      - 4040:4040
 
   spark-master:
     image: apache/spark:4.0.0-scala2.13-java17-ubuntu
@@ -63,12 +66,6 @@ services:
       KAFKA_NUM_PARTITIONS: 3
     ports:
       - 9092:9092
-    healthcheck:
-      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "kafka:9092"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
 
   kafka-ui:
     image: redpandadata/console:v3.1.1
@@ -103,7 +100,7 @@ services:
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/raycommender.json
     ports:
-      - "3000:3000"
+      - 3000:3000
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning
       - ./grafana/dashboards:/var/lib/grafana/dashboards

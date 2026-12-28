@@ -1,34 +1,23 @@
-.DS_Store
-.ivy2/
-.sbt/
-.bsp/
-.metals
-.scala-build
-.vscode
-target/
-dataset/
-exercises/
-staging/
-text/bdp.pdf
-**/checkpointDir/
+.vscode/
 
-*.jsonl
-.bloop/
-
-data/input/
-data/output/
+# data
+data/stream/
 data/history/
-data/
 
-# Metals / Bloop
+# sbt
+target/
+project/project/
+
+# metals (recreated by the VS Code extension)
 .metals/
 .bloop/
 .bsp/
 project/metals.sbt
-project/project/metals.sbt
-project/project/project/metals.sbt
+.sbt/
+.ivy2/
 
-# sbt
-target/
-project/target/
-project.jar
+# python
+__pycache__/
+
+# logs
+*.log

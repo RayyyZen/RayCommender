@@ -40,6 +40,7 @@ def main():
 
             print(f"sent {number_of_sessions} sessions, {len(stream_sessions)} left")
 
+            # To avoid waiting when the stream_sessions is empty
             if stream_sessions:
                 sleep_duration = random.randint(args.min_sleep, args.max_sleep)
                 time.sleep(sleep_duration)

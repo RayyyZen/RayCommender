@@ -3,35 +3,23 @@
   "dockerComposeFile": [
     "../docker-compose.yml"
   ],
-  "service": "dev", // This should match the name of your dev container in docker-compose
+  // This should match the name of your dev container in docker-compose
+  "service": "dev",
   "workspaceFolder": "/workspace",
 
+  // Not needed: the ports are published by docker-compose.yml
+  // Forward ports for Grafana, Spark and Kafka UI (optional)
+  // "forwardPorts": [3000, 4040, 7077, 8080, 8082],
 
-  // Forward ports for Spark/Flink/... UI (optional)
-  "forwardPorts": [4040, 7077, 8080, 8081, 8082],
-
-  // Control how VSCode connects to the container
-  // "remoteUser": "root", // or non-root if your Dockerfile adds a user
-  // "settings": {
-  //   "terminal.integrated.defaultProfile.linux": "bash"
-  // },
-
-      // This section customizes the VS Code instance inside the container
+  // This section customizes the VS Code instance inside the container
   "customizations": {
     "vscode": {
-      // List of extensions to install automatically
       "extensions": [
-        "asciidoctor.asciidoctor-vscode"
-        // You can add other extensions here, for example:
-        // "ms-python.python",
-        // "redhat.java"
+        "asciidoctor.asciidoctor-vscode",
+        "scala-lang.scala",
+        "scalameta.metals",
+        "ms-python.python"
       ]
     }
-  },
-
-  // If you need to mount local paths into the devcontainer
-  "mounts": [
-    "source=${localWorkspaceFolder}/.sbt,target=/root/.sbt,type=bind",
-    "source=${localWorkspaceFolder}/.ivy2,target=/root/.ivy2,type=bind"
-  ]
+  }
 }

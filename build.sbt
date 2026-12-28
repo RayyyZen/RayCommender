@@ -16,7 +16,9 @@ ThisBuild / scalaVersion := scalaVer
 val sparkDependencies = Seq(
   "org.apache.spark" %% "spark-sql" % sparkVer % "provided",
   // Not provided: the Kafka connector is not part of the Spark distribution, so it is packaged in the jar
-  "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkVer
+  // Hadoop is excluded: the Spark cluster already provides it (saves ~48 MB)
+  ("org.apache.spark" %% "spark-sql-kafka-0-10" % sparkVer)
+    .excludeAll(ExclusionRule(organization = "org.apache.hadoop"))
 )
 
 // Several dependencies contain the same META-INF files: the service files must be merged (they register the "kafka" source)
@@ -30,8 +32,6 @@ lazy val root = (project in file(".")).
   settings(
     libraryDependencies ++= sparkDependencies
   )
-
-// assembly / assemblyJarName := outputJarName
 
 // make run command include the provided dependencies
 Compile / run  := Defaults.runTask(Compile / fullClasspath,

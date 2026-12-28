@@ -27,12 +27,10 @@ RUN echo "deb https://repo.scala-sbt.org/scalasbt/debian all main" | sudo tee /e
 
 COPY --from=apache/spark:4.0.0-scala2.13-java17-ubuntu /opt/spark /opt/spark
 
-COPY --from=flink:2.0.0-scala_2.12-java17 /opt/flink /opt/flink
-
 COPY --from=apache/kafka:4.0.0 /opt/kafka /opt/kafka
 
-ENV PATH=$PATH:/opt/spark/bin:/opt/flink/bin:/opt/kafka/bin  
+ENV PATH=$PATH:/opt/spark/bin:/opt/kafka/bin  
 
-RUN pip3 install --no-cache-dir --break-system-packages kafka-python "psycopg[binary]"
+RUN pip3 install --no-cache-dir --break-system-packages kafka-python==3.0.13 "psycopg[binary]==3.3.11"
 
 WORKDIR /workspace
