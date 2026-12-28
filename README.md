@@ -18,7 +18,7 @@ The batch part is written in Scala with the Apache Spark API, uses sbt as build 
  
 The sessions are provided in the .jsonl format of the OTTO Recommender Systems Dataset. One small file is provided in the data/ folder, input.jsonl (80 KB). Each line is a JSON object representing a shopping session, which contains a session ID (session, Long) and an array of events. Each event contains the ID of the product (aid, Long), the timestamp of the event in milliseconds since the Unix epoch (ts, Long) and the type of interaction (type: clicks, carts or orders).
  
-data/input.jsonl is a small synthetic dataset in the OTTO format (240 sessions), designed for the streaming demo: the sessions are ordered in time and three bursts of sessions on the same product trigger alerts with the default settings.
+data/input.jsonl is a small synthetic dataset in the OTTO format (240 sessions), designed for the streaming demo: the sessions are ordered in time and contain bursts of sessions on a same product, which trigger alerts with the default settings.
  
 ## Prerequisites
  
